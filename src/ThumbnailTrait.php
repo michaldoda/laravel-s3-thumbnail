@@ -7,7 +7,7 @@ use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Contracts\View\Factory;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Arr;
-use Intervention\Image\Facades\Image;
+use Intervention\Image\Laravel\Facades\Image;
 
 /**
  * @method string getS3ImagePath
@@ -54,45 +54,53 @@ trait ThumbnailTrait
 
         $directoryToSave = $this->getThumbnailDirectory($thumbnailName);
         if (empty($config)) {
-            throw new ConfigException("Thumbnail must have at least the default configuration.");
+            throw new ConfigException('Thumbnail must have at least the default configuration.');
         }
 
-        foreach ($config as $settings) {
-            $img = Image::make($this->getFileStream());
+        $stream = $this->getFileStream();
 
-            if (data_get($settings, 'filters.resize')) {
-                $resizeWidth = data_get($settings, 'filters.resize.width');
-                if ($resizeWidth > $img->getWidth()) {
-                    $resizeWidth = $img->getWidth();
-                }
-                $resizeHeight = data_get($settings, 'filters.resize.height');
-                if ($resizeHeight) {
-                    $img->resize($resizeWidth, $resizeHeight);
+        try {
+            foreach ($config as $settings) {
+                if (is_resource($stream)) {
+                    rewind($stream);
+                    $img = Image::decodeStream($stream);
                 } else {
-                    $img->resize($resizeWidth, $resizeHeight, function ($constraint) {
-                        $constraint->aspectRatio();
-                    });
+                    $img = Image::decode($stream);
                 }
-            }
 
-            if (data_get($settings, 'filters.crop')) {
-                $cropHeight = data_get($settings, 'filters.crop.height');
-                if ($img->getHeight() < $cropHeight) {
-                    $cropHeight = $img->getHeight();
-                }
-                $cropWidth = data_get($settings, 'filters.crop.width');
-                if ($img->getWidth() < $cropWidth) {
-                    $cropWidth = $img->getWidth();
-                }
-                $x = data_get($settings, 'filters.crop.x');
-                $y = data_get($settings, 'filters.crop.y');
+                if (data_get($settings, 'filters.resize')) {
+                    $resizeWidth = data_get($settings, 'filters.resize.width');
+                    if ($resizeWidth !== null) {
+                        $resizeWidth = min((int) $resizeWidth, $img->width());
+                    }
 
-                $img->crop($cropWidth,$cropHeight, $x, $y);
+                    $resizeHeight = data_get($settings, 'filters.resize.height');
+                    if ($resizeHeight) {
+                        $img->resize(width: $resizeWidth, height: (int) $resizeHeight);
+                    } else {
+                        $img->scaleDown(width: $resizeWidth);
+                    }
+                }
+
+                if (data_get($settings, 'filters.crop')) {
+                    $cropHeight = min((int) data_get($settings, 'filters.crop.height'), $img->height());
+                    $cropWidth = min((int) data_get($settings, 'filters.crop.width'), $img->width());
+                    $x = (int) (data_get($settings, 'filters.crop.x') ?? 0);
+                    $y = (int) (data_get($settings, 'filters.crop.y') ?? 0);
+
+                    $img->crop($cropWidth, $cropHeight, $x, $y);
+                }
+
+                $fileNameToSave = $settings['max_width'] === 'default' ? 'default' : 'w' . $settings['max_width'];
+                $quality = (int) data_get($settings, 'quality', Thumbnail::getDefaultQuality());
+
+                $img->save("$directoryToSave/$fileNameToSave.jpeg", quality: $quality);
+                $img->save("$directoryToSave/$fileNameToSave.webp", quality: $quality);
             }
-            $fileNameToSave = $settings['max_width'] === 'default' ? 'default' : "w".$settings['max_width'];
-            // save both formats
-            $img->save("$directoryToSave/$fileNameToSave.jpeg", data_get($settings, "quality", Thumbnail::getDefaultQuality()), 'jpeg');
-            $img->save("$directoryToSave/$fileNameToSave.webp", data_get($settings, "quality", Thumbnail::getDefaultQuality()), 'webp');
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
         }
     }
 

@@ -18,15 +18,15 @@
         }
     ],
     "require": {
-        "php": "^8.1",
+        "php": "^8.3",
         "ext-json": "*",
-        "illuminate/support": "^v10.0",
-        "intervention/image": "^2.7.1",
+        "illuminate/support": "^v13.0",
+        "intervention/image-laravel": "^4.1",
         "league/flysystem-aws-s3-v3": "^3.0"
     },
     "require-dev": {
-        "orchestra/testbench": "^8.0",
-        "phpunit/phpunit": "^10.0"
+        "orchestra/testbench": "^11.0",
+        "phpunit/phpunit": "^11.5.50 || ^12.5.8 || ^13.0"
     },
     "autoload": {
         "psr-4": {
