@@ -52,55 +52,44 @@ trait ThumbnailTrait
             throw new MissingThumbnailException("$thumbnailName");
         }
 
-        $directoryToSave = $this->getThumbnailDirectory($thumbnailName);
         if (empty($config)) {
             throw new ConfigException('Thumbnail must have at least the default configuration.');
         }
 
-        $stream = $this->getFileStream();
+        $directoryToSave = $this->getThumbnailDirectory($thumbnailName);
+        $binary = $this->getFileStream();
 
-        try {
-            foreach ($config as $settings) {
-                if (is_resource($stream)) {
-                    rewind($stream);
-                    $img = Image::decodeStream($stream);
-                } else {
-                    $img = Image::decode($stream);
+        foreach ($config as $settings) {
+            $img = Image::decodeBinary($binary);
+
+            if (data_get($settings, 'filters.resize')) {
+                $resizeWidth = data_get($settings, 'filters.resize.width');
+                if ($resizeWidth !== null) {
+                    $resizeWidth = min((int) $resizeWidth, $img->width());
                 }
 
-                if (data_get($settings, 'filters.resize')) {
-                    $resizeWidth = data_get($settings, 'filters.resize.width');
-                    if ($resizeWidth !== null) {
-                        $resizeWidth = min((int) $resizeWidth, $img->width());
-                    }
-
-                    $resizeHeight = data_get($settings, 'filters.resize.height');
-                    if ($resizeHeight) {
-                        $img->resize(width: $resizeWidth, height: (int) $resizeHeight);
-                    } else {
-                        $img->scaleDown(width: $resizeWidth);
-                    }
+                $resizeHeight = data_get($settings, 'filters.resize.height');
+                if ($resizeHeight) {
+                    $img->resize(width: $resizeWidth, height: (int) $resizeHeight);
+                } elseif ($resizeWidth) {
+                    $img->scaleDown(width: $resizeWidth);
                 }
-
-                if (data_get($settings, 'filters.crop')) {
-                    $cropHeight = min((int) data_get($settings, 'filters.crop.height'), $img->height());
-                    $cropWidth = min((int) data_get($settings, 'filters.crop.width'), $img->width());
-                    $x = (int) (data_get($settings, 'filters.crop.x') ?? 0);
-                    $y = (int) (data_get($settings, 'filters.crop.y') ?? 0);
-
-                    $img->crop($cropWidth, $cropHeight, $x, $y);
-                }
-
-                $fileNameToSave = $settings['max_width'] === 'default' ? 'default' : 'w' . $settings['max_width'];
-                $quality = (int) data_get($settings, 'quality', Thumbnail::getDefaultQuality());
-
-                $img->save("$directoryToSave/$fileNameToSave.jpeg", quality: $quality);
-                $img->save("$directoryToSave/$fileNameToSave.webp", quality: $quality);
             }
-        } finally {
-            if (is_resource($stream)) {
-                fclose($stream);
+
+            if (data_get($settings, 'filters.crop')) {
+                $cropHeight = min((int) data_get($settings, 'filters.crop.height'), $img->height());
+                $cropWidth = min((int) data_get($settings, 'filters.crop.width'), $img->width());
+                $x = (int) (data_get($settings, 'filters.crop.x') ?? 0);
+                $y = (int) (data_get($settings, 'filters.crop.y') ?? 0);
+
+                $img->crop($cropWidth, $cropHeight, $x, $y);
             }
+
+            $fileNameToSave = $settings['max_width'] === 'default' ? 'default' : 'w' . $settings['max_width'];
+            $quality = (int) data_get($settings, 'quality', Thumbnail::getDefaultQuality());
+
+            $img->save("$directoryToSave/$fileNameToSave.jpeg", quality: $quality);
+            $img->save("$directoryToSave/$fileNameToSave.webp", quality: $quality);
         }
     }
 
@@ -134,39 +123,42 @@ trait ThumbnailTrait
         $this->generateThumbnail($thumbnailName);
         $config = Thumbnail::getThumbnailsConfig($thumbnailName);
         if (count($config) === 1) {
+            $thumbnailPath = $this->getThumbnailPath($thumbnailName);
             $vars = [
                 'alt' => $this->getImageAltDescription(),
-                'path' => $this->getThumbnailPath($thumbnailName),
+                'path' => $thumbnailPath,
                 'classNames' => $classNames,
                 'lazyLoading' => $lazyLoading,
             ];
-            if (file_exists(public_path().$this->getThumbnailPath($thumbnailName))) {
-                $thumbnailImage = Image::make(public_path().$this->getThumbnailPath($thumbnailName));
-                $vars['width'] = $thumbnailImage->getWidth();
-                $vars['height'] = $thumbnailImage->getHeight();
+
+            $fullPath = public_path() . $thumbnailPath;
+            if (file_exists($fullPath)) {
+                $thumbnailImage = Image::decodePath($fullPath);
+                $vars['width'] = $thumbnailImage->width();
+                $vars['height'] = $thumbnailImage->height();
             }
 
             return view('s3-thumbnail::default', $vars);
-        } else {
-            $queries = [];
-            foreach (Arr::pluck($config, 'max_width') as $maxWidth) {
-                if ($maxWidth === 'default') {
-                    continue;
-                }
-                $queries[] = [
-                    'width' => (string)$maxWidth,
-                    'path' => $this->getThumbnailPath($thumbnailName, (string)$maxWidth),
-                ];
-            }
-            return view('s3-thumbnail::queries', [
-                'queries' => $queries,
-                'alt' => $this->getImageAltDescription(),
-                'image' => $this,
-                'defaultPath' => $this->getThumbnailPath($thumbnailName),
-                'classNames' => $classNames,
-                'lazyLoading' => $lazyLoading,
-            ]);
         }
+
+        $queries = [];
+        foreach (Arr::pluck($config, 'max_width') as $maxWidth) {
+            if ($maxWidth === 'default') {
+                continue;
+            }
+            $queries[] = [
+                'width' => (string) $maxWidth,
+                'path' => $this->getThumbnailPath($thumbnailName, (string) $maxWidth),
+            ];
+        }
+        return view('s3-thumbnail::queries', [
+            'queries' => $queries,
+            'alt' => $this->getImageAltDescription(),
+            'image' => $this,
+            'defaultPath' => $this->getThumbnailPath($thumbnailName),
+            'classNames' => $classNames,
+            'lazyLoading' => $lazyLoading,
+        ]);
     }
 
     public function getFileName(): string
@@ -188,6 +180,13 @@ trait ThumbnailTrait
     public function getFileStream(): string
     {
         Thumbnail::saveToLocalDisk($this->getS3ImagePath());
-        return Thumbnail::getLocalDisk()->get(Thumbnail::getOriginalPath()."/".$this->getS3ImagePath());
+        $path = Thumbnail::getOriginalPath() . '/' . $this->getS3ImagePath();
+        $contents = Thumbnail::getLocalDisk()->get($path);
+
+        if ($contents === null) {
+            throw new FileNotFoundException("File not found at path: $path");
+        }
+
+        return $contents;
     }
 }
