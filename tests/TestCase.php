@@ -2,7 +2,7 @@
 
 namespace MichalDoda\LaravelS3Thumbnail\Tests;
 
-use Intervention\Image\ImageServiceProvider;
+use Intervention\Image\Laravel\ServiceProvider as ImageServiceProvider;
 use MichalDoda\LaravelS3Thumbnail\ThumbnailServiceProvider;
 
 class TestCase extends \Orchestra\Testbench\TestCase
